@@ -1,0 +1,63 @@
+name: Build Packages
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-rpm:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install build tools
+        run: dnf install -y rpm-build
+
+      - name: Prepare sources
+        run: |
+          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          mkdir -p /tmp/count-files-2.0
+          cp count_files.sh count-files.conf count_files.1 /tmp/count-files-2.0/
+          tar -czf ~/rpmbuild/SOURCES/count-files-2.0.tar.gz -C /tmp count-files-2.0
+          cp packaging/rpm/count-files.spec ~/rpmbuild/SPECS/
+
+      - name: Build RPM
+        run: |
+          rpmbuild -ba ~/rpmbuild/SPECS/count-files.spec
+          mkdir -p dist
+          cp ~/rpmbuild/RPMS/noarch/*.rpm dist/
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: rpm-package
+          path: dist/*.rpm
+
+  build-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential debhelper
+
+      - name: Prepare build directory
+        run: |
+          mkdir -p build/count-files-2.0
+          cp count_files.sh count-files.conf count_files.1 build/count-files-2.0/
+          cp -r packaging/deb/debian build/count-files-2.0/
+
+      - name: Build DEB
+        run: |
+          cd build/count-files-2.0
+          dpkg-buildpackage -us -uc -b
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: deb-package
+          path: build/*.deb
