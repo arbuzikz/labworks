@@ -40,6 +40,8 @@ Changes compared to the lab instructions:
 ./count_files.sh -r /var/log     # recursively, with total size
 ```
 
+![script](docs/screenshots/lab2-run.png)
+
 ### Git: commits, branch and merge
 
 The new options were written in the branch `feature/options`, which was merged into `main` with `git merge --no-ff`. That way the merge commit stays in the history.
@@ -50,9 +52,14 @@ git diff feature/options~2 feature/options -- count_files.sh   # what the branch
 git show --stat feature/options                                 # last commit of the branch with changed files
 ```
 
+![git log](docs/screenshots/lab3-git-log.png)
+![git diff and show](docs/screenshots/lab3-diff-show.png)
+
 ### GitHub Actions: syntax check
 
 `.github/workflows/syntax-check.yml` runs on every push and pull request. It finds all `*.sh` files in the repository and checks each one with `bash -n`, which reads a script without running it. The job fails if at least one file has a syntax error.
+
+![syntax check](docs/screenshots/lab3-actions.png)
 
 ## Lab 4: RPM package
 
@@ -92,6 +99,8 @@ rpm -qlp ~/rpmbuild/RPMS/noarch/count-files-2.0-1.noarch.rpm   # files
 rpm -qp --scripts ~/rpmbuild/RPMS/noarch/count-files-2.0-1.noarch.rpm
 ```
 
+![rpm info](docs/screenshots/lab4-rpm-info.png)
+
 ### Install, upgrade, remove
 
 ```bash
@@ -101,6 +110,9 @@ count_files -r -t 3 /etc
 man count_files
 sudo rpm -e count-files
 ```
+
+![install and upgrade](docs/screenshots/lab4-install.png)
+![man page](docs/screenshots/lab4-man.png)
 
 ## Lab 5: DEB package
 
@@ -138,9 +150,14 @@ sudo apt install ../count-files_2.0-2_all.deb
 count_files -h
 ```
 
+![deb info](docs/screenshots/lab5-deb-info.png)
+![deb install](docs/screenshots/lab5-install.png)
+
 ### Configuration file
 
 `/etc/count-files.conf` is installed by `debian/rules`, and `dh_installdeb` marks files in `/etc` as conffiles automatically (`dpkg -I` shows `conffiles`). If the user changed the file and a new version of the package brings a different one, dpkg asks what to do instead of overwriting it. `apt remove` keeps it (package state `rc`), `apt purge` deletes it.
+
+![remove and purge](docs/screenshots/lab5-remove-purge.png)
 
 ### PPA on Launchpad
 
@@ -162,6 +179,8 @@ sudo add-apt-repository ppa:<launchpad-user>/count-files
 sudo apt install count-files
 apt policy count-files
 ```
+
+![ppa](docs/screenshots/lab5-ppa.png)
 
 ### RPM vs DEB
 
@@ -204,6 +223,8 @@ The `test` job runs before the builds (`needs: test`):
 
 Every built package is also installed in its container, the tests are run against the installed `count_files`, and the package is removed.
 
+![test job](docs/screenshots/lab6-workflow.png)
+
 ### Build matrix
 
 - RPM: `fedora:latest`, `almalinux:9`, `almalinux:10`. The distribution tag is added by `%{?dist}`: `count-files-2.0-3.fc45.noarch.rpm`, `...el9...`, `...el10...`.
@@ -216,6 +237,8 @@ Every built package is also installed in its container, the tests are run agains
 - DNF: `keepcache=True` in `/etc/dnf/dnf.conf`; `/var/cache/dnf` (dnf4 in AlmaLinux) and `/var/cache/libdnf5` (dnf5 in Fedora) are cached.
 - APT: Docker images contain `/etc/apt/apt.conf.d/docker-clean`, which deletes `.deb` files after installation, so it is removed and `APT::Keep-Downloaded-Packages` is turned on.
 
+![cache](docs/screenshots/lab6-cache.png)
+
 ### Releases
 
 The `release` job runs only for `v*` tags, after all builds. It downloads all artifacts into one directory and creates the release with `gh release create` (the GitHub CLI is installed on the runners), attaching all packages and generated release notes. Only this job has `contents: write`, the rest of the workflow has `contents: read`.
@@ -224,6 +247,8 @@ The `release` job runs only for `v*` tags, after all builds. It downloads all ar
 git tag v2.0-1
 git push origin v2.0-1
 ```
+
+![release](docs/screenshots/lab6-release.png)
 
 Changes compared to the lab instructions:
 
@@ -273,9 +298,13 @@ docker compose up -d jenkins-agent agent-lint
 docker compose ps
 ```
 
+![containers](docs/screenshots/lab7-containers.png)
+
 ### Additional agents
 
 `agent-1` builds packages and starts Docker containers. `agent-lint` checks scripts and packages: it has no Docker access, only linters. Jobs choose an agent by label (`docker` or `lint`). A new agent needs a Dockerfile, a service in `docker-compose.yml`, a node in `casc/jenkins.yaml` and a secret in `.env`.
+
+![nodes](docs/screenshots/lab7-nodes.png)
 
 ### Jenkins data on the host
 
@@ -304,6 +333,8 @@ tar -xzf backups/jenkins_home_<date>_<time>.tar.gz -C data/jenkins_home
 docker compose start jenkins-master
 ```
 
+![backup](docs/screenshots/lab7-backup.png)
+
 ### SSL
 
 `setup.sh` creates a self-signed certificate (ECDSA P-256, 365 days) for `localhost` and `127.0.0.1` with `openssl`. nginx:
@@ -318,6 +349,8 @@ The Jenkins URL `https://localhost/` is set in `casc/jenkins.yaml`. Port 8080 is
 curl -I http://localhost          # 301 to https
 curl -kI https://localhost/login  # X-Jenkins header, Secure cookie
 ```
+
+![https](docs/screenshots/lab7-https.png)
 
 ## Lab 8: Jenkins Pipeline
 
@@ -340,9 +373,13 @@ Changes compared to the lab instructions:
 - The DEB is compressed with xz (`dh_builddeb -- -Zxz` in `debian/rules`). Ubuntu uses zstd by default, and lintian on Debian reported `malformed-deb-archive`. dpkg in Debian 11 and older cannot read zstd either.
 - The test installation uses `dnf install` and `apt-get install ./file.deb`, which also install dependencies.
 
+![pipeline](docs/screenshots/lab8-pipeline.png)
+
 ### ShellCheck static analysis
 
 The `ShellCheck` stage runs on `agent-lint`. The full report in gcc format is saved to `shellcheck-report.txt` and archived. `shellcheck -S error` stops the pipeline only on errors, warnings do not. The `Lint Packages` stage checks the built packages with `lintian` and `rpmlint` and archives `lint-report.txt`. `rpm` had to be added to the lint agent, because rpmlint on Debian calls it.
+
+![artifacts](docs/screenshots/lab8-artifacts.png)
 
 ### Parallel build of RPM and DEB
 
@@ -362,6 +399,10 @@ NOTIFY_EMAIL=<recipient>
 
 - success: package version, links to the build, the artifacts and the package repository;
 - failure: link to the console, the build log is attached.
+
+The screenshot is from a test run with a local SMTP server (Mailpit) in place of Gmail; only the values in `.env` differ.
+
+![email](docs/screenshots/lab8-email.png)
 
 ### Publishing packages to a repository
 
@@ -386,11 +427,15 @@ gpgcheck=0
 sslverify=0
 ```
 
+![repo](docs/screenshots/lab8-repo.png)
+
 ### Tagging and versioning
 
 The version is `PACKAGE_VERSION` from the Jenkinsfile (`2.0`) + the build number, for example `2.0-5`. The script gets it in `VERSION` (`count_files -V`), RPM gets it through `--define "pkg_version"` and `"pkg_release"` (`count-files-2.0-5.fc45.noarch.rpm`), and DEB gets it through a new `debian/changelog` entry (`count-files_2.0-5_all.deb`). The build is named `#5 v2.0-5`.
 
 With the parameter `RELEASE=true` the stage `Tag Release` creates the tag `v2.0-5` and pushes it with a GitHub token from Jenkins credentials (`github-token`, username + fine-grained token with **Contents: Read and write**). The tag starts the Lab 6 workflow, which builds the packages again and creates a GitHub Release.
+
+![tag](docs/screenshots/lab8-tag.png)
 
 ## Author
 
