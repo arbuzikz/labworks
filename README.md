@@ -10,6 +10,7 @@ tests/run_tests.sh          functional tests for the script
 packaging/rpm/              spec file (Lab 4)
 packaging/deb/debian/       debian/ directory (Lab 5)
 .github/workflows/          syntax check (Lab 3) and package builds (Lab 6)
+jenkins/                    Jenkins in Docker Compose (Lab 7)
 ```
 
 ## Lab 2-3: Bash script and Git
@@ -228,6 +229,93 @@ Changes compared to the lab instructions:
 - RPM packages are copied to `dist/` in the workspace before upload, so all artifacts are taken from one place.
 - The spec file got the macros `pkg_version` and `pkg_release`, so CI sets the version with `--define` and the spec file does not have to be edited for every build.
 - `rpmdevtools` and `devscripts` are not installed: `rpmdev-setuptree` is replaced with `mkdir`, and the DEB build needs only `build-essential` and `debhelper`.
+
+## Lab 7: Jenkins in Docker
+
+### Description
+
+`jenkins/docker-compose.yml` starts:
+
+| Service | What it does |
+|---|---|
+| `jenkins-master` | Jenkins LTS with plugins from `master/plugins.txt` |
+| `jenkins-agent` (`agent-1`) | build agent: `build-essential`, `rpm`, Docker client; labels `linux build docker` |
+| `agent-lint` | static analysis agent: `shellcheck`, `lintian`, `rpmlint`; labels `linux lint` |
+| `nginx` | HTTPS in front of Jenkins |
+| `backup` | daily backup of Jenkins data |
+
+All services are in the `jenkins-net` network. The agents connect to the controller over WebSocket (`JENKINS_WEB_SOCKET=true`), so port 50000 is not needed.
+
+Changes compared to the lab instructions:
+
+- `docker compose` (Compose v2) is used, and the obsolete `version: '3.8'` key is removed.
+- The controller image does not install Docker with `get.docker.com`. Builds run on the agents, so only `agent-1` gets the Docker client, copied from the `docker:cli` image, and the socket `/var/run/docker.sock`. `group_add` gives it the host's `docker` group ID from `.env`.
+- `-Djenkins.install.runSetupWizard=false` is removed: with it Jenkins starts without an admin user and without security.
+- The nodes are described in `casc/jenkins.yaml` (Configuration as Code). The controller has 0 executors.
+- `agent-1` has its work directory at the same path in the container and on the host (`${PROJECT_DIR}/data/agent-1`). The pipeline starts build containers with the Docker of the host, and the host can mount only its own paths into them.
+
+### Usage
+
+```bash
+cd jenkins
+./setup.sh                        # data directories, .env, certificate
+docker compose up -d --build jenkins-master nginx backup
+docker exec jenkins-master cat /var/jenkins_home/secrets/initialAdminPassword
+```
+
+Open `https://localhost`, enter the password, install the suggested plugins and create the admin user. The nodes `agent-1` and `agent-lint` already exist. Create an API token (**user -> Security -> API Token**), write the agent secrets into `.env` and start the agents:
+
+```bash
+./get-secrets.sh admin <api-token>
+docker compose up -d jenkins-agent agent-lint
+docker compose ps
+```
+
+### Additional agents
+
+`agent-1` builds packages and starts Docker containers. `agent-lint` checks scripts and packages: it has no Docker access, only linters. Jobs choose an agent by label (`docker` or `lint`). A new agent needs a Dockerfile, a service in `docker-compose.yml`, a node in `casc/jenkins.yaml` and a secret in `.env`.
+
+### Jenkins data on the host
+
+The named volume is replaced with the bind mount `./data/jenkins_home`. Jobs, builds, users and settings are kept in a normal directory next to `docker-compose.yml`, so they are easy to back up and stay after `docker compose down -v`. The containers run as UID 1000, so `setup.sh` makes `data/` owned by UID 1000.
+
+### Automatic backup
+
+The `backup` container (Alpine) runs `backup/backup.sh` from cron every day at 03:00 Kyiv time (01:00 UTC in the container):
+
+- `data/jenkins_home` is mounted read-only;
+- the archive `backups/jenkins_home_<date>_<time>.tar.gz` skips `workspace`, `caches` and `war`, which Jenkins creates again. Of the plugins only the `.jpi` files are kept, and Jenkins unpacks them again on start (about 90 MB with the suggested plugins);
+- the archive contains `secret.key` and credentials, so it is created with `umask 077` and owned by UID 1000;
+- only the 7 newest archives are kept (`KEEP`), the log is in `backups/backup.log`.
+
+```bash
+docker compose exec backup backup.sh    # backup now
+docker compose exec backup crontab -l   # schedule
+```
+
+Restore:
+
+```bash
+docker compose stop jenkins-master
+mv data/jenkins_home data/jenkins_home.old && mkdir data/jenkins_home
+tar -xzf backups/jenkins_home_<date>_<time>.tar.gz -C data/jenkins_home
+docker compose start jenkins-master
+```
+
+### SSL
+
+`setup.sh` creates a self-signed certificate (ECDSA P-256, 365 days) for `localhost` and `127.0.0.1` with `openssl`. nginx:
+
+- redirects `http://localhost` to `https://localhost` (301);
+- serves TLS 1.2 and 1.3;
+- passes requests to `jenkins-master:8080` with `X-Forwarded-Proto` and `X-Forwarded-Port`, so Jenkins builds `https://` links, and with the `Upgrade`/`Connection` headers for WebSocket.
+
+The Jenkins URL `https://localhost/` is set in `casc/jenkins.yaml`. Port 8080 is published only on `127.0.0.1`. The browser shows a warning on the first visit because the certificate is self-signed.
+
+```bash
+curl -I http://localhost          # 301 to https
+curl -kI https://localhost/login  # X-Jenkins header, Secure cookie
+```
 
 ## Author
 
