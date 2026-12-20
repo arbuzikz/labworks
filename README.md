@@ -7,6 +7,7 @@ count_files.sh              the script (version 2.0)
 count-files.conf            configuration file, installed to /etc/count-files.conf
 count_files.1               man page
 packaging/rpm/              spec file (Lab 4)
+packaging/deb/debian/       debian/ directory (Lab 5)
 .github/workflows/          syntax check (Lab 3)
 ```
 
@@ -96,6 +97,86 @@ count_files -r -t 3 /etc
 man count_files
 sudo rpm -e count-files
 ```
+
+## Lab 5: DEB package
+
+### Description
+
+The same program as a DEB package for Debian and Ubuntu. The `debian/` directory is in `packaging/deb/debian/`:
+
+- `control` - package metadata, `Architecture: all`;
+- `rules` - installs the script as `/usr/bin/count_files` and the configuration file;
+- `count-files.manpages` - the man page is installed by `dh_installman`;
+- `changelog`, `copyright`, `source/format`;
+- `postinst` - after installation prints the command and the configuration path, after an upgrade prints the old version;
+- `prerm` - before removal reminds that the configuration stays until `apt purge`.
+
+Changes compared to the lab instructions:
+
+- `debian/install` is not used. Its second field is a target directory, so `count_files.sh usr/bin/count_files` together with `override_dh_auto_install` fails with `dh_install: error: mkdir debian/count-files/usr/bin/count_files: File exists`.
+- The source format is `3.0 (quilt)` instead of `3.0 (native)`. A native package must not have a Debian revision (`-1`), and dpkg-source refuses to build such a source package, which is needed for the PPA.
+- `Depends` has only `${misc:Depends}`. `bash`, `coreutils`, `findutils` and `sed` are essential packages, and lintian reports `depends-on-essential-package-without-using-version` for them.
+- `debian/compat` is not needed: the debhelper level is set by `debhelper-compat (= 13)` in `Build-Depends`.
+
+### Build and install
+
+```bash
+sudo apt install build-essential debhelper
+mkdir -p ~/deb-build/count-files-2.0
+cp count_files.sh count-files.conf count_files.1 ~/deb-build/count-files-2.0/
+cp -r packaging/deb/debian ~/deb-build/count-files-2.0/
+cd ~/deb-build/count-files-2.0
+dpkg-buildpackage -us -uc -b
+
+dpkg -I ../count-files_2.0-2_all.deb
+dpkg -c ../count-files_2.0-2_all.deb
+sudo apt install ../count-files_2.0-2_all.deb
+count_files -h
+```
+
+### Configuration file
+
+`/etc/count-files.conf` is installed by `debian/rules`, and `dh_installdeb` marks files in `/etc` as conffiles automatically (`dpkg -I` shows `conffiles`). If the user changed the file and a new version of the package brings a different one, dpkg asks what to do instead of overwriting it. `apt remove` keeps it (package state `rc`), `apt purge` deletes it.
+
+### PPA on Launchpad
+
+`packaging/deb/ppa-upload.sh` does the PPA upload:
+
+1. creates a GPG key for the address from `Maintainer` (RSA 4096) if there is none and sends it to `keyserver.ubuntu.com`;
+2. waits until the key is added to Launchpad (**OpenPGP keys**) and confirmed with the link from the encrypted email Launchpad sends;
+3. builds a signed source package with the original tarball (`dpkg-buildpackage -S -sa`). The PPA needs an Ubuntu series as the distribution (`noble` for 24.04) and a version higher than `2.0-2`: `2.0-2~ppa1` would be lower, so `2.0-2ppa1` is used;
+4. uploads it with `dput`, and Launchpad builds the binary package on its servers.
+
+Before that, create a Launchpad account with the same email and a PPA named `count-files`.
+
+```bash
+sudo apt install gnupg dput
+packaging/deb/ppa-upload.sh <launchpad-user>
+
+# after the build on Launchpad
+sudo add-apt-repository ppa:<launchpad-user>/count-files
+sudo apt install count-files
+apt policy count-files
+```
+
+### RPM vs DEB
+
+| | RPM | DEB |
+|---|---|---|
+| Package description | one `.spec` file | several files in `debian/` |
+| Metadata | spec header (`Name`, `Version`, `Requires`) | `debian/control` |
+| Build steps | `%prep`, `%build`, `%install` | `debian/rules` (make + debhelper) |
+| File list | written by hand in `%files` | everything installed into `debian/<package>/` |
+| Configuration files | `%config(noreplace)` | files in `/etc` become conffiles automatically |
+| Install scripts | `%pre`, `%post`, `%preun`, `%postun` | `preinst`, `postinst`, `prerm`, `postrm` |
+| Script argument | number of installed versions (1 install, 2 upgrade, 0 removal) | action name (`configure`, `remove`, `upgrade`) and version |
+| Removing config | changed config is saved as `.rpmsave` | `remove` keeps it, `purge` deletes it |
+| Build command | `rpmbuild -ba` | `dpkg-buildpackage -b` |
+| Linter | `rpmlint` | `lintian` |
+| Package name | `count-files-2.0-1.noarch.rpm` | `count-files_2.0-2_all.deb` |
+| Personal repository | COPR | PPA |
+
+RPM was faster to start with, because everything is in one file. DEB needs more files and is stricter about formatting (changelog date format, tabs in `rules`, the space before every description line), but debhelper does more automatically: the file list, conffiles and the man page.
 
 ## Author
 
