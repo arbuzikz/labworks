@@ -1,0 +1,88 @@
+.TH COUNT_FILES 1 "December 2026" "count-files 2.0" "User Commands"
+.SH NAME
+count_files \- show statistics about files in a directory
+.SH SYNOPSIS
+.B count_files
+[\fB\-r\fR] [\fB\-e\fR \fIEXT\fR] [\fB\-t\fR \fIN\fR] [\fB\-q\fR] [\fB\-V\fR] [\fB\-h\fR] [\fIDIRECTORY\fR]
+.SH DESCRIPTION
+.B count_files
+counts regular files, subdirectories and symbolic links in
+.I DIRECTORY
+and shows the total size of the regular files.
+If no directory is given, the value of
+.B DEFAULT_DIR
+from the configuration file is used, and
+.I /etc
+if the file does not exist.
+By default only the directory itself is checked, without its subdirectories.
+Directories that cannot be read are skipped.
+.SH OPTIONS
+.TP
+.B \-r
+Count recursively in all subdirectories.
+.TP
+.BI \-e " EXT"
+Count only regular files with the extension
+.IR EXT .
+The extension is given without the dot, for example
+.BR "\-e conf" .
+The total size is then calculated only for these files.
+.TP
+.BI \-t " N"
+Also show the
+.I N
+largest regular files with their sizes.
+.TP
+.B \-q
+Print only the number of regular files.
+Useful in other scripts and tests.
+.TP
+.B \-V
+Print the version and exit.
+.TP
+.B \-h
+Print a short help and exit.
+.SH FILES
+.TP
+.I /etc/count-files.conf
+Configuration file. It is read as a Bash file and can set
+.B DEFAULT_DIR
+(directory to check),
+.B RECURSIVE
+.RB ( yes " or " no )
+and
+.B TOP
+(number of largest files to show).
+Command-line options take priority over the configuration.
+.SH ENVIRONMENT
+.TP
+.B COUNT_FILES_CONF
+Path to another configuration file.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+The directory does not exist.
+.TP
+.B 2
+Wrong option or option value.
+.SH EXAMPLES
+.TP
+.B count_files
+Statistics for the default directory.
+.TP
+.B count_files \-r \-e conf /etc
+Number and size of all
+.I .conf
+files in
+.I /etc
+and its subdirectories.
+.TP
+.B count_files \-r \-t 5 /var/log
+Statistics for
+.I /var/log
+with the five largest files.
+.SH AUTHOR
+Mykola Shumar, group PI-241.
