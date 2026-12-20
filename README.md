@@ -6,9 +6,10 @@ Laboratory works for the course "System Programming and Operating System Adminis
 count_files.sh              the script (version 2.0)
 count-files.conf            configuration file, installed to /etc/count-files.conf
 count_files.1               man page
+tests/run_tests.sh          functional tests for the script
 packaging/rpm/              spec file (Lab 4)
 packaging/deb/debian/       debian/ directory (Lab 5)
-.github/workflows/          syntax check (Lab 3)
+.github/workflows/          syntax check (Lab 3) and package builds (Lab 6)
 ```
 
 ## Lab 2-3: Bash script and Git
@@ -177,6 +178,56 @@ apt policy count-files
 | Personal repository | COPR | PPA |
 
 RPM was faster to start with, because everything is in one file. DEB needs more files and is stricter about formatting (changelog date format, tabs in `rules`, the space before every description line), but debhelper does more automatically: the file list, conffiles and the man page.
+
+## Lab 6: GitHub Actions
+
+### Description
+
+`.github/workflows/build-packages.yml` builds and tests both packages. It runs on push and pull request to `main`, on `v*` tags and manually (**Actions -> Build Packages -> Run workflow**).
+
+```
+Test script -> RPM: fedora, el9, el10 | DEB: jammy, noble, bookworm, trixie -> GitHub Release (tags only)
+```
+
+The base version is taken from the line `VERSION="2.0"` in `count_files.sh`. A tag `v2.0-3` gives version `2.0` and release `3`, other runs use the run number as the release.
+
+### Script testing job
+
+The `test` job runs before the builds (`needs: test`):
+
+- `bash -n` for the script and the tests;
+- `shellcheck`;
+- `tests/run_tests.sh` creates a temporary directory with known files (including a name with spaces and a symbolic link) and checks the counts, the extension filter, recursive mode, the total size, the largest file, the configuration file and exit codes.
+
+Every built package is also installed in its container, the tests are run against the installed `count_files`, and the package is removed.
+
+### Build matrix
+
+- RPM: `fedora:latest`, `almalinux:9`, `almalinux:10`. The distribution tag is added by `%{?dist}`: `count-files-2.0-3.fc45.noarch.rpm`, `...el9...`, `...el10...`.
+- DEB: `ubuntu:22.04`, `ubuntu:24.04`, `debian:12`, `debian:13`. The codename is added to the version: `count-files_2.0-3~noble_all.deb`. The names do not collide in the release, and `~` keeps these versions lower than a plain `2.0-3`.
+- `fail-fast: false`, so one failed distribution does not cancel the others.
+
+### Dependency caching
+
+- `actions/cache` saves the downloaded packages, the key is the distribution plus the hash of the spec file or `debian/control`.
+- DNF: `keepcache=True` in `/etc/dnf/dnf.conf`; `/var/cache/dnf` (dnf4 in AlmaLinux) and `/var/cache/libdnf5` (dnf5 in Fedora) are cached.
+- APT: Docker images contain `/etc/apt/apt.conf.d/docker-clean`, which deletes `.deb` files after installation, so it is removed and `APT::Keep-Downloaded-Packages` is turned on.
+
+### Releases
+
+The `release` job runs only for `v*` tags, after all builds. It downloads all artifacts into one directory and creates the release with `gh release create` (the GitHub CLI is installed on the runners), attaching all packages and generated release notes. Only this job has `contents: write`, the rest of the workflow has `contents: read`.
+
+```bash
+git tag v2.0-1
+git push origin v2.0-1
+```
+
+Changes compared to the lab instructions:
+
+- Fedora 45 uses RPM 6, which refuses to install unsigned packages with `rpm -ivh` (`package ... does not verify: no signature`). The test installation uses `dnf install`, which accepts a local unsigned file and also installs dependencies.
+- RPM packages are copied to `dist/` in the workspace before upload, so all artifacts are taken from one place.
+- The spec file got the macros `pkg_version` and `pkg_release`, so CI sets the version with `--define` and the spec file does not have to be edited for every build.
+- `rpmdevtools` and `devscripts` are not installed: `rpmdev-setuptree` is replaced with `mkdir`, and the DEB build needs only `build-essential` and `debhelper`.
 
 ## Author
 
