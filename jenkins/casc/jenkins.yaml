@@ -1,0 +1,26 @@
+jenkins:
+  systemMessage: "count-files CI (Lab 7-8)"
+  numExecutors: 0
+  nodes:
+    - permanent:
+        name: "agent-1"
+        labelString: "linux build docker"
+        numExecutors: 2
+        remoteFS: "${PROJECT_DIR}/data/agent-1"
+        launcher:
+          inbound:
+            webSocket: true
+        retentionStrategy: "always"
+    - permanent:
+        name: "agent-lint"
+        labelString: "linux lint"
+        numExecutors: 1
+        remoteFS: "/home/jenkins/agent"
+        launcher:
+          inbound:
+            webSocket: true
+        retentionStrategy: "always"
+
+unclassified:
+  location:
+    url: "https://localhost/"

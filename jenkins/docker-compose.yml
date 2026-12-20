@@ -1,33 +1,95 @@
+name: jenkins
+
 services:
   jenkins-master:
     build: ./master
     container_name: jenkins-master
+    restart: unless-stopped
+    environment:
+      JAVA_OPTS: "-Xmx1g"
+      CASC_JENKINS_CONFIG: /var/jenkins_casc
+      PROJECT_DIR: ${PROJECT_DIR}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
-      - jenkins_home:/var/jenkins_home
+      - ./data/jenkins_home:/var/jenkins_home
+      - ./casc:/var/jenkins_casc:ro
     networks:
       - jenkins-net
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8080/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
 
   jenkins-agent:
     build: ./agent
     container_name: jenkins-agent
+    restart: unless-stopped
     depends_on:
-      - jenkins-master
+      jenkins-master:
+        condition: service_healthy
     group_add:
       - "${DOCKER_GID}"
     environment:
-      - JENKINS_URL=http://jenkins-master:8080
-      - JENKINS_AGENT_NAME=agent-1
-      - JENKINS_SECRET=${AGENT1_SECRET}
-      - JENKINS_WEB_SOCKET=true
+      JENKINS_URL: http://jenkins-master:8080
+      JENKINS_AGENT_NAME: agent-1
+      JENKINS_SECRET: ${AGENT1_SECRET}
+      JENKINS_WEB_SOCKET: "true"
+      JENKINS_AGENT_WORKDIR: ${PROJECT_DIR}/data/agent-1
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - ${PROJECT_DIR}/data/agent-1:${PROJECT_DIR}/data/agent-1
     networks:
       - jenkins-net
 
-volumes:
-  jenkins_home:
+  agent-lint:
+    build: ./agent-lint
+    container_name: jenkins-agent-lint
+    restart: unless-stopped
+    depends_on:
+      jenkins-master:
+        condition: service_healthy
+    environment:
+      JENKINS_URL: http://jenkins-master:8080
+      JENKINS_AGENT_NAME: agent-lint
+      JENKINS_SECRET: ${AGENT_LINT_SECRET}
+      JENKINS_WEB_SOCKET: "true"
+    networks:
+      - jenkins-net
+
+  nginx:
+    image: nginx:stable-alpine
+    container_name: jenkins-nginx
+    restart: unless-stopped
+    depends_on:
+      - jenkins-master
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/jenkins.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    networks:
+      - jenkins-net
+
+  backup:
+    image: alpine:3
+    container_name: jenkins-backup
+    restart: unless-stopped
+    environment:
+      KEEP: "7"
+      SCHEDULE: "0 1 * * *"
+    command: >
+      sh -c 'echo "$$SCHEDULE /usr/local/bin/backup.sh >> /backups/backup.log 2>&1" | crontab - &&
+             crond -f -l 8'
+    volumes:
+      - ./data/jenkins_home:/jenkins_home:ro
+      - ./backups:/backups
+      - ./backup/backup.sh:/usr/local/bin/backup.sh:ro
+    networks:
+      - jenkins-net
 
 networks:
   jenkins-net:
