@@ -14,3 +14,5 @@ Description: show statistics about files in a directory
  count_files counts regular files, directories and symbolic links in a
  directory (/etc by default). It can count recursively, count only files
  with a given extension and show the total size and the largest files.
+ .
+ The default directory and options are set in /etc/count-files.conf.

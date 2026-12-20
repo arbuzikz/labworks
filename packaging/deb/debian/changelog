@@ -1,3 +1,10 @@
+count-files (2.0-2) unstable; urgency=medium
+
+  * Install /etc/count-files.conf as a conffile and the man page.
+  * Add postinst and prerm scripts.
+
+ -- Mykola Shumar <mykola_user_username@stu.cn.ua>  Sun, 20 Dec 2026 22:35:46 +0200
+
 count-files (2.0-1) unstable; urgency=medium
 
   * Initial release.

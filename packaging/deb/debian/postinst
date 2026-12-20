@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    configure)
+        if [ -z "$2" ]; then
+            echo "count-files встановлено: count_files -h, man count_files"
+        else
+            echo "count-files оновлено з версії $2"
+        fi
+        echo "Налаштування: /etc/count-files.conf"
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

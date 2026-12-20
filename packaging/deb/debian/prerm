@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove)
+        echo "count-files видаляється, /etc/count-files.conf залишиться до apt purge"
+        ;;
+    upgrade)
+        echo "count-files: оновлення до версії $2"
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0
