@@ -1,6 +1,7 @@
 # Linux Lab Scripts
 
 Laboratory works for the course "System Programming and Operating System Administration".
+All labs are built around one Bash script, `count_files`. It is packaged as RPM and DEB, built in GitHub Actions and in a Jenkins pipeline.
 
 ```
 count_files.sh              the script (version 2.0)
@@ -11,6 +12,7 @@ packaging/rpm/              spec file (Lab 4)
 packaging/deb/debian/       debian/ directory (Lab 5)
 .github/workflows/          syntax check (Lab 3) and package builds (Lab 6)
 jenkins/                    Jenkins in Docker Compose (Lab 7)
+Jenkinsfile                 CI/CD pipeline (Lab 8)
 ```
 
 ## Lab 2-3: Bash script and Git
@@ -316,6 +318,79 @@ The Jenkins URL `https://localhost/` is set in `casc/jenkins.yaml`. Port 8080 is
 curl -I http://localhost          # 301 to https
 curl -kI https://localhost/login  # X-Jenkins header, Secure cookie
 ```
+
+## Lab 8: Jenkins Pipeline
+
+### Description
+
+The pipeline is in `Jenkinsfile`. In Jenkins it is the job `count-files-pipeline` (**Pipeline script from SCM**, Git, `https://github.com/arbuzikz/linux-lab-scripts.git`, branch `*/main`, script path `Jenkinsfile`).
+
+```
+Checkout -> ShellCheck -> Test Script -> Build (RPM | DEB) -> Check Packages (RPM install | DEB install | lint) -> Publish -> Tag Release
+```
+
+- RPM is built in `fedora:latest` and installed in `oraclelinux:8`, DEB is built in `ubuntu:24.04` and installed in `debian:12`. The tests from `tests/run_tests.sh` run against the installed command.
+- The Docker stages use `reuseNode true`, so they share the workspace on `agent-1`, and run as root to install packages. In `post` the files are given back to the agent user, otherwise `cleanWs()` could not delete them.
+- Packages and reports are archived and fingerprinted, then the workspace is cleaned.
+
+Changes compared to the lab instructions:
+
+- `cleanWs()` is in `post { cleanup }` instead of `always`: `always` runs before `success`, so the packages were deleted before `archiveArtifacts`.
+- `agent { label 'docker' }` instead of `agent any`: only `agent-1` has Docker.
+- The DEB is compressed with xz (`dh_builddeb -- -Zxz` in `debian/rules`). Ubuntu uses zstd by default, and lintian on Debian reported `malformed-deb-archive`. dpkg in Debian 11 and older cannot read zstd either.
+- The test installation uses `dnf install` and `apt-get install ./file.deb`, which also install dependencies.
+
+### ShellCheck static analysis
+
+The `ShellCheck` stage runs on `agent-lint`. The full report in gcc format is saved to `shellcheck-report.txt` and archived. `shellcheck -S error` stops the pipeline only on errors, warnings do not. The `Lint Packages` stage checks the built packages with `lintian` and `rpmlint` and archives `lint-report.txt`. `rpm` had to be added to the lint agent, because rpmlint on Debian calls it.
+
+### Parallel build of RPM and DEB
+
+`Build RPM` and `Build DEB` run in a `parallel` block, and so do the two installation tests and the package lint. `failFast true` stops the other branches if one fails. The branches use different directories (`build/rpm`, `build/deb`), so they do not overwrite each other's files. The built packages are stashed for `agent-lint`, which has its own workspace.
+
+### Email notifications
+
+Email is sent with the Email Extension plugin. The SMTP server, the account and the recipient are taken from `jenkins/.env` and applied by Configuration as Code (`casc/jenkins.yaml`): the password goes to Jenkins credentials (`smtp`), so it is not stored in the repository. For Gmail:
+
+```
+SMTP_USER=<address>@gmail.com
+SMTP_PASSWORD=<app password>     # Google account -> Security -> 2-Step Verification -> App passwords
+NOTIFY_EMAIL=<recipient>
+```
+
+`smtp.gmail.com`, port 465 and SSL are the defaults (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SSL` change them). After editing `.env` run `docker compose up -d jenkins-master` to apply it.
+
+- success: package version, links to the build, the artifacts and the package repository;
+- failure: link to the console, the build log is attached.
+
+### Publishing packages to a repository
+
+The `Publish` stage runs only for `main`. It copies the packages to `/srv/repo` on `agent-1` (`jenkins/data/repo` on the host), which nginx serves at `https://localhost/repo/`:
+
+- `repo/rpm`: metadata by `createrepo_c --update`;
+- `repo/deb`: `Packages`, `Packages.gz` and `Release` by `apt-ftparchive`.
+
+Install from the repository (the certificate is self-signed, so verification is turned off):
+
+```bash
+# Debian/Ubuntu
+echo 'deb [trusted=yes] https://localhost/repo/deb ./' | sudo tee /etc/apt/sources.list.d/count-files.list
+sudo apt -o Acquire::https::Verify-Peer=false update
+sudo apt -o Acquire::https::Verify-Peer=false install count-files
+
+# Fedora/RHEL: /etc/yum.repos.d/count-files.repo
+[count-files]
+name=count-files (Jenkins)
+baseurl=https://localhost/repo/rpm
+gpgcheck=0
+sslverify=0
+```
+
+### Tagging and versioning
+
+The version is `PACKAGE_VERSION` from the Jenkinsfile (`2.0`) + the build number, for example `2.0-5`. The script gets it in `VERSION` (`count_files -V`), RPM gets it through `--define "pkg_version"` and `"pkg_release"` (`count-files-2.0-5.fc45.noarch.rpm`), and DEB gets it through a new `debian/changelog` entry (`count-files_2.0-5_all.deb`). The build is named `#5 v2.0-5`.
+
+With the parameter `RELEASE=true` the stage `Tag Release` creates the tag `v2.0-5` and pushes it with a GitHub token from Jenkins credentials (`github-token`, username + fine-grained token with **Contents: Read and write**). The tag starts the Lab 6 workflow, which builds the packages again and creates a GitHub Release.
 
 ## Author
 
