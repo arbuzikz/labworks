@@ -9,3 +9,18 @@
 
 build/
 dist/
+
+*.rpm
+*.deb
+*.tar.gz
+*.buildinfo
+*.changes
+*.dsc
+*.upload
+
+packaging/deb/debian/count-files/
+packaging/deb/debian/.debhelper/
+packaging/deb/debian/debhelper-build-stamp
+packaging/deb/debian/files
+packaging/deb/debian/*.substvars
+packaging/deb/debian/*.debhelper.log

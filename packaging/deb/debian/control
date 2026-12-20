@@ -1,0 +1,16 @@
+Source: count-files
+Section: utils
+Priority: optional
+Maintainer: Mykola Shumar <mykola_user_username@stu.cn.ua>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://github.com/arbuzikz/linux-lab-scripts
+Rules-Requires-Root: no
+
+Package: count-files
+Architecture: all
+Depends: ${misc:Depends}
+Description: show statistics about files in a directory
+ count_files counts regular files, directories and symbolic links in a
+ directory (/etc by default). It can count recursively, count only files
+ with a given extension and show the total size and the largest files.
