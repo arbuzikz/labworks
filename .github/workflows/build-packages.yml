@@ -3,16 +3,89 @@ name: Build Packages
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  build-rpm:
+  test:
+    name: Test script
     runs-on: ubuntu-latest
-    container: fedora:latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
     steps:
       - uses: actions/checkout@v6
+
+      - name: Syntax check
+        run: |
+          for f in count_files.sh tests/run_tests.sh; do
+            bash -n "$f"
+          done
+
+      - name: ShellCheck
+        run: shellcheck count_files.sh tests/run_tests.sh
+
+      - name: Functional tests
+        run: tests/run_tests.sh ./count_files.sh
+
+      - name: Package version
+        id: version
+        run: |
+          version=$(sed -n 's/^VERSION="\(.*\)"/\1/p' count_files.sh)
+          release=$GITHUB_RUN_NUMBER
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag=${GITHUB_REF_NAME#v}
+            version=${tag%%-*}
+            release=1
+            [[ "$tag" == *-* ]] && release=${tag#*-}
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Package version: $version-$release"
+
+  build-rpm:
+    name: RPM (${{ matrix.name }})
+    needs: test
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: fedora
+            image: fedora:latest
+          - name: el9
+            image: almalinux:9
+          - name: el10
+            image: almalinux:10
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+      RELEASE: ${{ needs.test.outputs.release }}
+    steps:
+      - name: Prepare dnf
+        run: |
+          echo 'keepcache=True' >> /etc/dnf/dnf.conf
+          command -v tar || dnf install -y tar
+
+      - uses: actions/checkout@v6
+
+      - name: Cache dnf packages
+        uses: actions/cache@v5
+        with:
+          path: |
+            /var/cache/dnf
+            /var/cache/libdnf5
+          key: dnf-${{ matrix.name }}-${{ hashFiles('packaging/rpm/count-files.spec') }}
+          restore-keys: dnf-${{ matrix.name }}-
 
       - name: Install build tools
         run: dnf install -y rpm-build
@@ -20,44 +93,130 @@ jobs:
       - name: Prepare sources
         run: |
           mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          mkdir -p /tmp/count-files-2.0
-          cp count_files.sh count-files.conf count_files.1 /tmp/count-files-2.0/
-          tar -czf ~/rpmbuild/SOURCES/count-files-2.0.tar.gz -C /tmp count-files-2.0
+          src=count-files-$VERSION
+          mkdir -p "/tmp/$src"
+          cp count_files.sh count-files.conf count_files.1 "/tmp/$src/"
+          sed -i "s/^VERSION=.*/VERSION=\"$VERSION-$RELEASE\"/" "/tmp/$src/count_files.sh"
+          tar -czf ~/rpmbuild/SOURCES/"$src.tar.gz" -C /tmp "$src"
           cp packaging/rpm/count-files.spec ~/rpmbuild/SPECS/
 
       - name: Build RPM
         run: |
-          rpmbuild -ba ~/rpmbuild/SPECS/count-files.spec
+          rpmbuild -ba ~/rpmbuild/SPECS/count-files.spec \
+            --define "pkg_version $VERSION" --define "pkg_release $RELEASE"
           mkdir -p dist
           cp ~/rpmbuild/RPMS/noarch/*.rpm dist/
+          rpm -qip dist/*.rpm
+
+      - name: Test installation
+        run: |
+          dnf install -y dist/*.rpm
+          count_files -V
+          tests/run_tests.sh count_files
+          dnf remove -y count-files
 
       - uses: actions/upload-artifact@v6
         with:
-          name: rpm-package
+          name: rpm-${{ matrix.name }}
           path: dist/*.rpm
 
   build-deb:
+    name: DEB (${{ matrix.codename }})
+    needs: test
     runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:22.04
+            codename: jammy
+          - image: ubuntu:24.04
+            codename: noble
+          - image: debian:12
+            codename: bookworm
+          - image: debian:13
+            codename: trixie
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+      RELEASE: ${{ needs.test.outputs.release }}
+      DEBIAN_FRONTEND: noninteractive
     steps:
+      - name: Prepare apt
+        run: |
+          rm -f /etc/apt/apt.conf.d/docker-clean
+          echo 'APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/99keep-debs
+
       - uses: actions/checkout@v6
+
+      - name: Cache apt packages
+        uses: actions/cache@v5
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: apt-${{ matrix.codename }}-${{ hashFiles('packaging/deb/debian/control') }}
+          restore-keys: apt-${{ matrix.codename }}-
 
       - name: Install build tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential debhelper
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential debhelper
 
       - name: Prepare build directory
         run: |
-          mkdir -p build/count-files-2.0
-          cp count_files.sh count-files.conf count_files.1 build/count-files-2.0/
-          cp -r packaging/deb/debian build/count-files-2.0/
+          dir=build/count-files-$VERSION
+          mkdir -p "$dir"
+          cp count_files.sh count-files.conf count_files.1 "$dir/"
+          cp -r packaging/deb/debian "$dir/"
+          deb_version="$VERSION-$RELEASE~${{ matrix.codename }}"
+          sed -i "s/^VERSION=.*/VERSION=\"$deb_version\"/" "$dir/count_files.sh"
+          maintainer=$(sed -n 's/^Maintainer: //p' "$dir/debian/control")
+          {
+            printf 'count-files (%s) %s; urgency=medium\n\n' "$deb_version" "${{ matrix.codename }}"
+            printf '  * Automatic build for %s.\n\n' "${{ matrix.image }}"
+            printf ' -- %s  %s\n\n' "$maintainer" "$(date -R)"
+            cat "$dir/debian/changelog"
+          } > changelog.new
+          mv changelog.new "$dir/debian/changelog"
 
       - name: Build DEB
         run: |
-          cd build/count-files-2.0
+          cd "build/count-files-$VERSION"
           dpkg-buildpackage -us -uc -b
+          cd ..
+          dpkg -I ./*.deb
+          dpkg -c ./*.deb
+
+      - name: Test installation
+        run: |
+          apt-get install -y ./build/*.deb
+          count_files -V
+          tests/run_tests.sh count_files
+          apt-get purge -y count-files
 
       - uses: actions/upload-artifact@v6
         with:
-          name: deb-package
+          name: deb-${{ matrix.codename }}
           path: build/*.deb
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build-rpm, build-deb ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "count-files ${GITHUB_REF_NAME#v}" \
+            --generate-notes
