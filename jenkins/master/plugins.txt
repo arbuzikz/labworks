@@ -3,3 +3,6 @@ workflow-aggregator
 docker-workflow
 blueocean
 configuration-as-code
+email-ext
+ws-cleanup
+timestamper

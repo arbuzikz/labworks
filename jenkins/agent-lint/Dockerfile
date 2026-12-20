@@ -6,6 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         shellcheck \
         lintian \
         rpmlint \
+        rpm \
     && rm -rf /var/lib/apt/lists/*
 
 USER jenkins

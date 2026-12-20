@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-mkdir -p data/jenkins_home data/agent-1 backups certs
+mkdir -p data/jenkins_home data/agent-1 data/repo backups certs
 
 if [ "$(stat -c %u data/jenkins_home)" != "1000" ]; then
     echo "Зміна власника data/ на UID 1000 (потрібен sudo)"
@@ -15,6 +15,9 @@ PROJECT_DIR=$(pwd)
 DOCKER_GID=$(stat -c %g /var/run/docker.sock)
 AGENT1_SECRET=
 AGENT_LINT_SECRET=
+SMTP_USER=
+SMTP_PASSWORD=
+NOTIFY_EMAIL=
 ENV
     echo "Створено .env"
 fi

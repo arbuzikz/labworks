@@ -21,6 +21,25 @@ jenkins:
             webSocket: true
         retentionStrategy: "always"
 
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "smtp"
+              description: "SMTP account for notifications"
+              username: "${SMTP_USER:-}"
+              password: "${SMTP_PASSWORD:-}"
+
 unclassified:
   location:
     url: "https://localhost/"
+    adminAddress: "${SMTP_USER:-jenkins@localhost}"
+  email-ext:
+    mailAccount:
+      smtpHost: "${SMTP_HOST:-smtp.gmail.com}"
+      smtpPort: "${SMTP_PORT:-465}"
+      useSsl: ${SMTP_SSL:-true}
+      credentialsId: "smtp"
+    defaultRecipients: "${NOTIFY_EMAIL:-}"
