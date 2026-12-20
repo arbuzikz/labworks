@@ -7,16 +7,21 @@ if [ ! -d "$TARGET_DIR" ]; then
     exit 1
 fi
 
-file_count=0
+count_items() {
+    local dir=$1
+    local type=$2
+    find "$dir" -maxdepth 1 -type "$type" 2>/dev/null | wc -l
+}
 
-file_count=$(find "$TARGET_DIR" -maxdepth 1 -type f | wc -l)
+files=$(count_items "$TARGET_DIR" "f")
+dirs=$(count_items "$TARGET_DIR" "d")
+links=$(count_items "$TARGET_DIR" "l")
 
-echo "======================================"
-echo "Підрахунок файлів у директорії $TARGET_DIR"
-echo "======================================"
-echo ""
-echo "Кількість звичайних файлів: $file_count"
-echo ""
-echo "(Директорії та символічні посилання не враховані)"
+echo "Статистика директорії $TARGET_DIR:"
+echo "  Звичайні файли:        $files"
+echo "  Директорії:            $((dirs - 1))"
+echo "  Символічні посилання:  $links"
+echo "  -------------------------"
+echo "  Разом (тільки файли):  $files"
 
 exit 0
